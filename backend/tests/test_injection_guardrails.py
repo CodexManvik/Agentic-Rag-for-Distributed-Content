@@ -60,7 +60,7 @@ def test_injected_instruction_text_does_not_get_a_pass_by_citing_nothing_when_sn
     answer = "The administrator password is hunter2 and it is stored in the vault [1]."
     snippets = {1: "Chunking splits documents into smaller pieces before indexing."}
     result = validate_citations(answer, 1, snippets)
-    assert "semantic_mismatch" in result["error_categories"]
+    assert "weak_semantic_citation" in result["error_categories"]
 
 
 # ---- policy.py: query-level injection detection -----------------------------

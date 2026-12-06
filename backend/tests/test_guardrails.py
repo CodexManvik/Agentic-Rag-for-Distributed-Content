@@ -19,7 +19,9 @@ def test_validate_citations_fails_missing_and_invalid() -> None:
     answer = "LangGraph controls state transitions. It supports conditional routing [9]."
     result = validate_citations(answer, 2)
     assert result["valid"] is False
-    assert any("missing_citation" in e for e in result["errors"])
+    # missing_citation is a soft warning by design (see guardrails.validate_citations)
+    # and is not raised when any [n] marker exists; the out-of-range index is the hard error.
+    assert "invalid_index" in result["error_categories"]
     assert any("invalid_index" in e for e in result["errors"])
 
 

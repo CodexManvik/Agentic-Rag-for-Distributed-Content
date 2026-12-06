@@ -12,15 +12,16 @@ langgraph==0.2.62
 langchain==0.3.13
 langchain-ollama==0.2.3
 langchain-text-splitters==0.3.4
-llama-index-core
-llama-index-llms-ollama
-llama-index-embeddings-ollama
+llama-index-core==0.12.42
+llama-index-llms-ollama==0.6.2
+llama-index-embeddings-ollama==0.6.0
+langchain-community==0.3.13  # imported by services/lancedb_retrieval.py; was undeclared
 llama-index-vector-stores-chroma  # Keep temporarily for migration
 llama-cpp-python>=0.2.50  # New: llama.cpp inference backend
 
 # Vector Database & Search
 chromadb==0.5.23  # Keep temporarily for migration
-lancedb>=0.5.0  # New primary vector store
+lancedb==0.42.1  # New primary vector store
 rank-bm25==0.2.2
 
 # Document Processing
