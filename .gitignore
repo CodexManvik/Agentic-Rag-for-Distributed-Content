@@ -27,3 +27,16 @@ backend/lancedb_data/
 */lancedb_data/
 scripts/backend/
 backend/scripts/backend/
+
+# Runtime artifacts / build output
+*.db
+*.log
+*.jsonl.bak
+dist/
+.pytest_cache/
+**/.pytest_cache/
+**/__pycache__/
+backend/backend/
+backend/resources/stage_latency.jsonl
+.env.*
+!.env.example
