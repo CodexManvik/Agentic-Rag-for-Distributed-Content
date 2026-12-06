@@ -76,7 +76,7 @@ export const Desktop = (): JSX.Element => {
     } catch (err) {
       if (!mountedRef.current) return;
       setConnected(false);
-      setError(err instanceof Error ? err.message : "Failed to connect to backend");
+      setError(err instanceof TypeError ? "Check that it is running and that VITE_BACKEND_BASE_URL points to it." : err instanceof Error ? err.message : "Failed to connect to backend");
     }
   }, []);
 
@@ -101,6 +101,8 @@ export const Desktop = (): JSX.Element => {
         stage_timings: payload.stage_timings || {},
         confidence: payload.confidence,
         abstained: payload.abstained,
+        abstain_reason: payload.abstain_reason,
+        retrieval_quality: payload.retrieval_quality ?? undefined,
         sub_queries: payload.sub_queries || [],
         short_circuited: payload.short_circuited,
         ts: Date.now(),

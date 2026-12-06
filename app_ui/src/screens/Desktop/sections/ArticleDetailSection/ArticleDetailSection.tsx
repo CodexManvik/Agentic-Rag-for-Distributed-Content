@@ -98,7 +98,7 @@ export const ArticleDetailSection = ({
         </button>
         <div style={{ display: "flex", alignItems: "center", gap: 8, font: "500 13px/1 var(--font-ui)", color: "var(--ink-2)" }}>
           <span className={`status-dot${connected ? "" : " off"}`} aria-hidden="true" />
-          {connected ? "Backend connected" : "Backend unreachable"}
+          {connected ? "Connected" : "Backend offline"}
         </div>
         <div style={{ flex: 1 }} />
         <label htmlFor="model" style={{ font: "400 12.5px/1 var(--font-ui)", color: "var(--muted)" }}>Model</label>
@@ -212,7 +212,7 @@ export const ArticleDetailSection = ({
             id="q"
             ref={taRef}
             rows={1}
-            placeholder={isStreaming ? "Working on your last question…" : "Ask a question about your documents"}
+            placeholder={isStreaming ? "Working on your last question…" : "Ask your documents"}
             value={query}
             disabled={!connected || isStreaming}
             onChange={(e) => onQueryChange(e.target.value)}
