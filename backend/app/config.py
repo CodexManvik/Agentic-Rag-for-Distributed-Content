@@ -50,6 +50,7 @@ class Settings(BaseSettings):
 
     runtime_profile: str = "low_latency"
     model_temperature: float = 0.0
+    model_seed: int | None = None  # set for reproducible sampling (Ollama `seed`)
     model_top_p: float = 0.9
     model_top_k: int = 20
     model_min_p: float = 0.0

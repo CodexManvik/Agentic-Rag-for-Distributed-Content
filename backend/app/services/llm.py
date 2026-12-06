@@ -46,6 +46,8 @@ def get_chat_model(max_output_tokens: int | None = None, model_name: str | None 
         "repeat_penalty": settings.model_repetition_penalty,
         "num_predict": resolved_tokens,
     }
+    if settings.model_seed is not None:
+        ollama_kwargs["seed"] = settings.model_seed
     model = ChatOllama(**ollama_kwargs)
     return cast(ChatModel, model)
 
@@ -78,6 +80,7 @@ def invoke_synthesis(
         repeat_penalty=settings.model_repetition_penalty,
         num_predict=max_output_tokens,
         num_ctx=2048,
+        seed=settings.model_seed,
     )
 
     # Convert messages list to LangChain message objects

@@ -179,6 +179,7 @@ def _llm_grounded_narrative_answer(
             base_url=settings.ollama_base_url,
             model=selected_model,
             temperature=0,
+            seed=settings.model_seed,
         )
         response = llm.invoke(prompt)
         content = getattr(response, "content", response)
@@ -241,6 +242,7 @@ def synthesis_node(state: AgentState) -> dict[str, Any]:
             base_url=settings.ollama_base_url,
             model=selected_model,
             temperature=0,
+            seed=settings.model_seed,
         )
         structured_llm = llm.with_structured_output(SynthesisOutput)
         response = cast(SynthesisOutput, structured_llm.invoke(prompt))
@@ -420,6 +422,7 @@ def supervisor_node(state: AgentState) -> dict[str, Any]:
             base_url=settings.ollama_base_url,
             model=selected_model,
             temperature=0,
+            seed=settings.model_seed,
         )
         structured_llm = llm.with_structured_output(SupervisorDecision)
         decision = cast(SupervisorDecision, structured_llm.invoke(prompt))
