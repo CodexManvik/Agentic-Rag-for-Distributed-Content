@@ -18,6 +18,7 @@ import {
 import { ArticleDetailSection } from "./sections/ArticleDetailSection";
 import { NavigationSidebarSection } from "./sections/NavigationSidebarSection";
 import { SettingsPanel } from "./sections/SettingsPanel";
+import { EvidencePanel } from "../../components/EvidencePanel";
 
 export const Desktop = (): JSX.Element => {
   const [models, setModels] = useState<string[]>([]);
@@ -37,6 +38,11 @@ export const Desktop = (): JSX.Element => {
   const [streamingAnswer, setStreamingAnswer] = useState("");
   const [liveTrace, setLiveTrace] = useState<StreamTraceEvent[]>([]);
 
+  const [connected, setConnected] = useState(true);
+  const [navOpen, setNavOpen] = useState(false);
+  const [activeCitation, setActiveCitation] = useState<{ messageId: string; index: number } | null>(null);
+  const lastQueryRef = useRef<string>("");
+
   const streamRef = useRef<EventSource | null>(null);
 
   const messageKey = useCallback((message: ChatMessage): string => {
@@ -44,41 +50,44 @@ export const Desktop = (): JSX.Element => {
     return `fallback:${message.role}:${message.ts}:${message.content}`;
   }, []);
 
-  // Load everything on mount
-  useEffect(() => {
-    let mounted = true;
-    const init = async () => {
-      try {
-        const [modelList, settingsData, sessionList] = await Promise.all([
-          fetchModels(),
-          fetchSettings(),
-          listSessions(),
-        ]);
-        if (!mounted) return;
-        setModels(modelList);
-        setSelectedModel(modelList[0]);
-        setAppSettings(settingsData);
-        setSessions(sessionList);
-        if (sessionList.length > 0) {
-          setActiveSession(sessionList[0]);
-        } else {
-          const created = await createSession();
-          if (!mounted) return;
-          setSessions([created]);
-          setActiveSession(created);
-        }
-        setError(null);
-      } catch (err) {
-        if (!mounted) return;
-        setError(err instanceof Error ? err.message : "Failed to connect to backend");
+  const mountedRef = useRef(true);
+  const connect = useCallback(async () => {
+    try {
+      const [modelList, settingsData, sessionList] = await Promise.all([
+        fetchModels(),
+        fetchSettings(),
+        listSessions(),
+      ]);
+      if (!mountedRef.current) return;
+      setModels(modelList);
+      setSelectedModel((prev) => prev || modelList[0]);
+      setAppSettings(settingsData);
+      setSessions(sessionList);
+      if (sessionList.length > 0) {
+        setActiveSession((prev) => prev ?? sessionList[0]);
+      } else {
+        const created = await createSession();
+        if (!mountedRef.current) return;
+        setSessions([created]);
+        setActiveSession(created);
       }
-    };
-    init();
+      setConnected(true);
+      setError(null);
+    } catch (err) {
+      if (!mountedRef.current) return;
+      setConnected(false);
+      setError(err instanceof TypeError ? "Check that it is running and that VITE_BACKEND_BASE_URL points to it." : err instanceof Error ? err.message : "Failed to connect to backend");
+    }
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    void connect();
     return () => {
-      mounted = false;
+      mountedRef.current = false;
       streamRef.current?.close();
     };
-  }, []);
+  }, [connect]);
 
   const handleStreamComplete = useCallback(
     async (payload: StreamCompletePayload) => {
@@ -92,6 +101,8 @@ export const Desktop = (): JSX.Element => {
         stage_timings: payload.stage_timings || {},
         confidence: payload.confidence,
         abstained: payload.abstained,
+        abstain_reason: payload.abstain_reason,
+        retrieval_quality: payload.retrieval_quality ?? undefined,
         sub_queries: payload.sub_queries || [],
         short_circuited: payload.short_circuited,
         ts: Date.now(),
@@ -132,9 +143,10 @@ export const Desktop = (): JSX.Element => {
     [activeSession, messageKey],
   );
 
-  const handleSendQuery = useCallback(() => {
-    if (!query.trim()) {
-      setError("Please enter a query before sending.");
+  const handleSendQuery = useCallback((override?: string, isRetry = false) => {
+    const text = (override ?? query).trim();
+    if (!text) {
+      setError("Enter a question before sending.");
       return;
     }
     if (!selectedModel) {
@@ -148,23 +160,26 @@ export const Desktop = (): JSX.Element => {
     const userMsg: ChatMessage = {
       id: `msg-${Date.now()}`,
       role: "user",
-      content: query.trim(),
+      content: text,
       ts: Date.now(),
     };
+    lastQueryRef.current = text;
 
     if (!activeSession) {
       setError("No active session. Create a new chat first.");
       return;
     }
-    setActiveSession((prev) =>
-      prev
-        ? {
-            ...prev,
-            updatedAt: Date.now(),
-            messages: [...prev.messages, userMsg],
-          }
-        : prev,
-    );
+    if (!isRetry) {
+      setActiveSession((prev) =>
+        prev
+          ? {
+              ...prev,
+              updatedAt: Date.now(),
+              messages: [...prev.messages, userMsg],
+            }
+          : prev,
+      );
+    }
 
     setError(null);
     setStreamingAnswer("");
@@ -197,6 +212,25 @@ export const Desktop = (): JSX.Element => {
     }
   }, [query, selectedModel, handleStreamComplete, activeSession]);
 
+  const handleStop = useCallback(() => {
+    streamRef.current?.close();
+    streamRef.current = null;
+    setIsStreaming(false);
+    setStreamingAnswer("");
+    setLiveTrace([]);
+  }, []);
+
+  const handleRetry = useCallback(() => {
+    if (!connected || !activeSession) {
+      setError(null);
+      void connect();
+      return;
+    }
+    const last = lastQueryRef.current;
+    if (last) handleSendQuery(last, true);
+    else setError(null);
+  }, [connected, activeSession, connect, handleSendQuery]);
+
   const handleNewChat = useCallback(async () => {
     streamRef.current?.close();
     streamRef.current = null;
@@ -208,6 +242,8 @@ export const Desktop = (): JSX.Element => {
       setQuery("");
       setError(null);
       setActiveSession(session);
+      setActiveCitation(null);
+      setNavOpen(false);
       setSessions((prev) => [session, ...prev]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create a new chat session");
@@ -226,6 +262,8 @@ export const Desktop = (): JSX.Element => {
       setQuery("");
       setError(null);
       setActiveSession(full);
+      setActiveCitation(null);
+      setNavOpen(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load session");
       setActiveSession(prevActive);
@@ -269,53 +307,37 @@ export const Desktop = (): JSX.Element => {
     return ingestFile(file);
   }, []);
 
-  const navIcons = [
-    { src: "https://c.animaapp.com/zPfth9Ad/img/monotone-add.svg", alt: "Home" },
-    { src: "https://c.animaapp.com/zPfth9Ad/img/monotone-add-1.svg", alt: "Discover" },
-    { src: "https://c.animaapp.com/zPfth9Ad/img/monotone-add-2.svg", alt: "Library" },
-    { src: "https://c.animaapp.com/zPfth9Ad/img/monotone-add-3.svg", alt: "Upload" },
-    { src: "https://c.animaapp.com/zPfth9Ad/img/monotone-add-4.svg", alt: "Analytics" },
-    { src: "https://c.animaapp.com/zPfth9Ad/img/monotone-add-5.svg", alt: "Settings" },
-  ];
+  const evidenceMessage = activeCitation
+    ? activeSession?.messages.find((m) => m.id === activeCitation.messageId)
+    : undefined;
+  const evidenceCitations = evidenceMessage?.citations ?? [];
+  const evidence = evidenceCitations.find((c) => c.index === activeCitation?.index);
+
+  const stepEvidence = (delta: number) => {
+    if (!activeCitation || evidenceCitations.length === 0) return;
+    const pos = evidenceCitations.findIndex((c) => c.index === activeCitation.index);
+    const next = evidenceCitations[(pos + delta + evidenceCitations.length) % evidenceCitations.length];
+    setActiveCitation({ messageId: activeCitation.messageId, index: next.index });
+  };
 
   return (
-    <div className="flex h-screen items-start relative bg-white w-full min-w-[1440px] overflow-hidden">
-      {/* Icon rail */}
-      <div className="inline-flex flex-col items-start gap-[auto] px-4 py-6 relative flex-shrink-0 bg-slate-50 border-r border-slate-200 h-full justify-between">
-        <div className="inline-flex flex-col items-center gap-8">
-          <img className="w-12 h-12" alt="Logo" src="https://c.animaapp.com/zPfth9Ad/img/logomark.svg" />
-          <div className="inline-flex flex-col items-start gap-4">
-            {navIcons.map((icon, index) => (
-              <button
-                key={index}
-                onClick={() => {
-                  if (index === 3) setSidebarTab("upload");
-                  if (index === 5) setShowSettings(true);
-                }}
-                className={`w-12 h-12 flex items-center justify-center gap-2.5 p-4 rounded-[123px] overflow-hidden transition-colors ${
-                  index === 0 ? "bg-white shadow-sm" : "hover:bg-slate-100"
-                }`}
-              >
-                <img className="w-6 h-6" alt={icon.alt} src={icon.src} />
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="flex flex-col items-start gap-4">
-          <div className="relative w-12 h-12 rounded-full bg-[url(https://c.animaapp.com/zPfth9Ad/img/avatar@2x.png)] bg-cover bg-center" />
-        </div>
-      </div>
-
-      <NavigationSidebarSection
-        sessions={sessions}
-        activeSessionId={activeSession?.id || ""}
-        sidebarTab={sidebarTab}
-        onTabChange={setSidebarTab}
-        onNewChat={handleNewChat}
-        onSelectSession={handleSelectSession}
-        onDeleteSession={handleDeleteSession}
-        onUpload={handleUpload}
-      />
+    <div className={`shell${evidence ? " has-evidence" : ""}`}>
+      <a href="#main" className="skip-link">Skip to conversation</a>
+      <div className={`scrim${navOpen ? " is-open" : ""}`} onClick={() => setNavOpen(false)} aria-hidden="true" />
+      <nav className={`sidebar${navOpen ? " is-open" : ""}`} aria-label="Chats and documents">
+        <NavigationSidebarSection
+          sessions={sessions}
+          activeSessionId={activeSession?.id || ""}
+          sidebarTab={sidebarTab}
+          onTabChange={setSidebarTab}
+          onNewChat={handleNewChat}
+          onSelectSession={handleSelectSession}
+          onDeleteSession={handleDeleteSession}
+          onUpload={handleUpload}
+          onOpenSettings={() => { setShowSettings(true); setNavOpen(false); }}
+          onClose={() => setNavOpen(false)}
+        />
+      </nav>
 
       <ArticleDetailSection
         models={models}
@@ -323,13 +345,29 @@ export const Desktop = (): JSX.Element => {
         onModelChange={setSelectedModel}
         query={query}
         onQueryChange={setQuery}
-        onSend={handleSendQuery}
+        onSend={() => handleSendQuery()}
+        onStop={handleStop}
         messages={activeSession?.messages || []}
         streamingAnswer={streamingAnswer}
         liveTrace={liveTrace}
         error={error}
+        connected={connected}
+        onRetry={handleRetry}
         isStreaming={isStreaming}
+        activeCitation={activeCitation}
+        onOpenCitation={(messageId, index) => setActiveCitation({ messageId, index })}
+        onOpenMenu={() => setNavOpen(true)}
+        onGoUpload={() => { setSidebarTab("upload"); setNavOpen(true); }}
       />
+
+      {evidence && (
+        <EvidencePanel
+          citation={evidence}
+          total={evidenceCitations.length}
+          onClose={() => setActiveCitation(null)}
+          onStep={stepEvidence}
+        />
+      )}
 
       {showSettings && appSettings && (
         <SettingsPanel

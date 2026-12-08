@@ -26,10 +26,19 @@ export interface StreamCompletePayload {
   abstained: boolean;
   abstain_reason?: string | null;
   trace: StreamTraceEvent[];
-  retrieval_quality: Record<string, unknown>;
+  retrieval_quality?: RetrievalQuality | null;
   stage_timings: Record<string, number>;
   short_circuited?: boolean;
   session_id?: string | null;
+}
+
+export interface RetrievalQuality {
+  max_score: number;
+  avg_score: number;
+  source_diversity: number;
+  chunk_count: number;
+  adequate: boolean;
+  reason: string;
 }
 
 export interface ChatMessage {
@@ -41,6 +50,8 @@ export interface ChatMessage {
   stage_timings?: Record<string, number>;
   confidence?: number;
   abstained?: boolean;
+  abstain_reason?: string | null;
+  retrieval_quality?: RetrievalQuality;
   sub_queries?: string[];
   short_circuited?: boolean;
   ts: number;
@@ -204,8 +215,20 @@ export function streamChat(
     }
   });
 
-  source.onerror = () => {
-    handlers.onError(new Error("Streaming connection failed. Backend may be unreachable."));
+  // The backend sends application errors as a named "error" SSE event carrying JSON.
+  // Native connection failures fire the same event name without data.
+  source.onerror = (event) => {
+    const data = (event as MessageEvent).data;
+    let message = "Could not reach the backend. Check that it is running, then try again.";
+    if (typeof data === "string" && data.length > 0) {
+      try {
+        const parsed = JSON.parse(data) as { error?: unknown };
+        if (typeof parsed.error === "string" && parsed.error) message = parsed.error;
+      } catch {
+        /* keep default message */
+      }
+    }
+    handlers.onError(new Error(message));
     source.close();
   };
 
@@ -243,6 +266,11 @@ function toChatMessage(message: BackendConversationMessage): ChatMessage {
         : {},
     confidence: typeof metadata.confidence === "number" ? metadata.confidence : undefined,
     abstained: typeof metadata.abstained === "boolean" ? metadata.abstained : undefined,
+    abstain_reason: typeof metadata.abstain_reason === "string" ? metadata.abstain_reason : undefined,
+    retrieval_quality:
+      metadata.retrieval_quality && typeof metadata.retrieval_quality === "object"
+        ? (metadata.retrieval_quality as RetrievalQuality)
+        : undefined,
     sub_queries: Array.isArray(metadata.sub_queries) ? (metadata.sub_queries as string[]) : [],
     short_circuited:
       typeof metadata.short_circuited === "boolean" ? metadata.short_circuited : undefined,
