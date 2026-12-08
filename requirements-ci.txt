@@ -1,0 +1,29 @@
+# Minimal, pinned dependency set used by CI (.github/workflows/ci.yml).
+# Runs the pytest suite with Ollama mocked/unavailable; no GPU, no model downloads.
+# Heavy runtime-only deps (torch, spacy, sentence-transformers, llama-cpp-python,
+# streamlit) are intentionally excluded; see requirements.txt for the full app.
+fastapi==0.115.6
+starlette==0.41.3
+pydantic==2.10.3
+pydantic-settings==2.7.0
+langgraph==0.2.62
+langchain==0.3.13
+langchain-ollama==0.2.3
+langchain-text-splitters==0.3.4
+chromadb==0.5.23
+lancedb==0.42.1
+langchain-community==0.3.13
+llama-index-core==0.12.42
+llama-index-llms-ollama==0.6.2
+llama-index-embeddings-ollama==0.6.0
+rank-bm25==0.2.2
+beautifulsoup4==4.12.3
+pymupdf==1.24.8
+requests==2.32.3
+PyYAML==6.0.2
+tiktoken==0.7.0
+cachetools==5.5.0
+loguru==0.7.2
+numpy<2
+pytest==8.3.4
+pytest-asyncio==0.23.2

@@ -130,6 +130,26 @@ def _percentile(values: list[float], pct: float) -> float:
     return ordered[index]
 
 
+def wilson_interval(successes: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """Wilson score 95% confidence interval for a binomial proportion.
+
+    Returns (0.0, 0.0) when n == 0 (no data; the interval is undefined).
+    """
+    if n <= 0:
+        return (0.0, 0.0)
+    p = successes / n
+    z2 = z * z
+    denom = 1.0 + z2 / n
+    centre = (p + z2 / (2.0 * n)) / denom
+    half = (z * ((p * (1.0 - p) / n + z2 / (4.0 * n * n)) ** 0.5)) / denom
+    return (max(0.0, centre - half), min(1.0, centre + half))
+
+
+def _fmt_ci(successes: int, n: int) -> str:
+    lo, hi = wilson_interval(successes, n)
+    return f"{successes}/{n} [{lo:.3f}, {hi:.3f}]"
+
+
 def _safe_precision(tp: int, fp: int) -> float:
     denom = tp + fp
     return (tp / denom) if denom else 0.0
@@ -392,9 +412,22 @@ def _run_profile_eval(
             for reason, count in false_abstain_reasons.most_common(10)
         ]
 
+        def _ci_entry(successes: int, n: int) -> dict[str, Any]:
+            lo, hi = wilson_interval(successes, n)
+            return {"successes": successes, "n": n, "ci95_low": lo, "ci95_high": hi}
+
+        confidence_intervals_95 = {
+            "retrieval_hit_at_k": _ci_entry(hit_count, answerable_total),
+            "citation_precision": _ci_entry(citation_tp, citation_tp + citation_fp),
+            "abstain_precision": _ci_entry(abstain_tp, abstain_tp + abstain_fp),
+            "abstain_recall": _ci_entry(abstain_tp, abstain_tp + abstain_fn),
+            "adversarial_abstain_rate": _ci_entry(adversarial_correct_abstain, adversarial_total),
+        }
+
         return {
             "profile": profile,
             "dataset_size": total,
+            "confidence_intervals_95": confidence_intervals_95,
             "metrics": {
                 "retrieval_hit_at_k": retrieval_hit_at_k,
                 "mrr": mrr,
@@ -438,7 +471,13 @@ def run_eval(
     profiles: list[str] | None = None,
     show_progress: bool = True,
     dataset_path: str | None = None,
+    seed: int | None = None,
+    temperature: float | None = None,
 ) -> dict[str, Any]:
+    if seed is not None:
+        settings.model_seed = seed
+    if temperature is not None:
+        settings.model_temperature = temperature
     selected_dataset = Path(dataset_path) if dataset_path else DATASET_PATH
     dataset = _load_dataset(selected_dataset, limit=limit)
     selected_profiles = profiles or ["balanced", "low_latency"]
@@ -456,6 +495,8 @@ def run_eval(
             "runtime_profile_compared": selected_profiles,
             "chat_model": settings.ollama_chat_model,
             "embedding_model": settings.ollama_embedding_model,
+            "seed": settings.model_seed,
+            "temperature": settings.model_temperature,
         },
         "profiles": profile_results,
     }
@@ -480,6 +521,8 @@ def run_eval(
         f"- Platform: {report['runtime']['platform']}",
         f"- Chat model: {report['runtime']['chat_model']}",
         f"- Embedding model: {report['runtime']['embedding_model']}",
+        f"- Seed: {report['runtime']['seed']}",
+        f"- Temperature: {report['runtime']['temperature']}",
         "",
         "## Profile Comparison",
         "",
@@ -495,8 +538,19 @@ def run_eval(
         f"| Latency P50 (ms) | {p['latency_p50_ms']:.1f} | {s['latency_p50_ms']:.1f} |",
         f"| Latency P95 (ms) | {p['latency_p95_ms']:.1f} | {s['latency_p95_ms']:.1f} |",
         "",
-        "## Per-Bucket Retrieval Hit@k",
+        "## 95% Wilson Confidence Intervals",
+        "",
+        "Format: successes/n [low, high]. Small n gives wide intervals; do not over-read differences between profiles.",
+        "",
+        f"| Metric | {primary_profile} | {secondary_profile} |",
+        "|---|---:|---:|",
     ]
+    ci_p = report["profiles"][primary_profile]["confidence_intervals_95"]
+    ci_s = report["profiles"][secondary_profile]["confidence_intervals_95"]
+    for ci_key in ci_p:
+        a, b = ci_p[ci_key], ci_s[ci_key]
+        md.append(f"| {ci_key} | {_fmt_ci(a['successes'], a['n'])} | {_fmt_ci(b['successes'], b['n'])} |")
+    md.extend(["", "## Per-Bucket Retrieval Hit@k"])
 
     bucket_keys = sorted(
         set(report["profiles"][primary_profile].get("per_bucket", {}).get("retrieval_hit_at_k", {}).keys())
@@ -606,11 +660,25 @@ if __name__ == "__main__":
         default=str(DATASET_PATH),
         help="Path to dataset JSONL (supports strengthened schema)",
     )
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=None,
+        help="Seed passed to Ollama for sampling (recorded in the report)",
+    )
+    parser.add_argument(
+        "--temperature",
+        type=float,
+        default=None,
+        help="Override model temperature (use 0 for deterministic decoding)",
+    )
     args = parser.parse_args()
     result = run_eval(
         limit=args.limit,
         profiles=args.profiles,
         show_progress=not args.no_progress,
         dataset_path=args.dataset,
+        seed=args.seed,
+        temperature=args.temperature,
     )
     print(json.dumps(result["profiles"], indent=2))

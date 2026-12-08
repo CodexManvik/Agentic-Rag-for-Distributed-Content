@@ -1,0 +1,31 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+jobs:
+  backend-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      # Ollama is never contacted: there is no server in CI. Tests that touch the
+      # model layer mock it; the injection/guardrail tests are pure Python.
+      OLLAMA_BASE_URL: http://127.0.0.1:1
+      ANONYMIZED_TELEMETRY: "False"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements-ci.txt
+      - name: Install dependencies
+        working-directory: .
+        run: python -m pip install -r requirements-ci.txt
+      - name: Run pytest (Ollama mocked / unavailable)
+        run: python -m pytest tests -q
